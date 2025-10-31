@@ -13,10 +13,42 @@ from selenium.webdriver.common.keys import Keys
 # Settings
 base_url = "https://clutch.co/logistics/manufacturing-companies?page={}&related_services=field_pp_sl_product_design"
 start_page = 2
-max_pages = 10
 OUTPUT_DIR = "clutch_pages"
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+def get_completed_pages():
+    """Check which pages have already been successfully scraped"""
+    completed_pages = []
+    if os.path.exists(OUTPUT_DIR):
+        for filename in os.listdir(OUTPUT_DIR):
+            if filename.startswith("page_") and filename.endswith(".txt") and not filename.endswith("_FAILED.txt"):
+                try:
+                    # Extract page number from filename
+                    page_num = int(filename.replace("page_", "").replace(".txt", ""))
+                    file_path = os.path.join(OUTPUT_DIR, filename)
+                    # Check if file has meaningful content
+                    with open(file_path, 'r', encoding='utf-8') as f:
+                        content = f.read()
+                        if len(content.strip()) > 100:  # Has reasonable content
+                            completed_pages.append(page_num)
+                except (ValueError, Exception) as e:
+                    continue
+    return sorted(completed_pages)
+
+def get_next_pages_to_scrape(batch_size=10):
+    """Get the next batch of pages to scrape, continuing from the highest completed page"""
+    completed_pages = get_completed_pages()
+    
+    if not completed_pages:
+        # If no pages completed yet, start from start_page
+        next_page = start_page
+    else:
+        # Continue from the highest completed page + 1
+        next_page = max(completed_pages) + 1
+    
+    # Return the next batch of pages
+    return list(range(next_page, next_page + batch_size))
 
 def random_delay(min_seconds, max_seconds):
     """Helper function for random delays between actions"""
@@ -145,7 +177,22 @@ def main():
     driver = setup_driver()
     
     try:
-        for page_number in range(start_page, start_page + max_pages):
+        # Get the next batch of pages to scrape
+        pages_to_scrape = get_next_pages_to_scrape(batch_size=10)
+        completed_pages = get_completed_pages()
+        
+        print(f"\n📊 Progress Summary:")
+        print(f"   Already completed: {completed_pages}")
+        print(f"   Next pages to scrape: {pages_to_scrape}")
+        
+        if not pages_to_scrape:
+            print("❌ No pages to scrape. Something might be wrong.")
+            return
+        
+        print(f"\n🚀 Starting with page {pages_to_scrape[0]}...")
+        random_delay(1, 2)  # Brief pause before starting
+        
+        for page_number in pages_to_scrape:
             url = base_url.format(page_number)
             print(f"\n--- Processing page {page_number} ---")
             print(f"URL: {url}")
@@ -192,7 +239,7 @@ def main():
                     f.write(f"Failed to copy content from {url}")
             
             # Delay before next page - longer breaks sometimes
-            if page_number < start_page + max_pages - 1:
+            if page_number != pages_to_scrape[-1]:  # If not the last page in this batch
                 if random.random() < 0.2:  # 20% chance of longer break
                     delay = random.uniform(12, 25)
                     print(f"  Taking a longer break... ({delay:.1f}s)")
@@ -202,7 +249,7 @@ def main():
                 time.sleep(delay)
             else:
                 final_delay = random_delay(3, 8)
-                print(f"All pages completed! Browser will close in {final_delay:.1f} seconds...")
+                print(f"Batch completed! Browser will close in {final_delay:.1f} seconds...")
 
     except Exception as e:
         print(f"Error during scraping: {e}")
