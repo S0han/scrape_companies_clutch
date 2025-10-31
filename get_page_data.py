@@ -36,7 +36,33 @@ def get_completed_pages():
                     continue
     return sorted(completed_pages)
 
-def get_next_pages_to_scrape(batch_size=10):
+def is_404_page(content):
+    """Check if the page content indicates a 404/not found page"""
+    if not content:
+        return True
+    
+    # Indicators that this is a 404 page
+    indicators = [
+        "404 - Page not found",
+        "This page gets",
+        "A rare Clutch page that has 0 value",
+        "Page not found",
+        "404 Error",
+        "The page you were looking for doesn't exist"
+    ]
+    
+    content_lower = content.lower()
+    for indicator in indicators:
+        if indicator.lower() in content_lower:
+            return True
+    
+    # Also check if content is too short (another sign of error page)
+    if len(content.strip()) < 500:  # 404 pages tend to have less content
+        return True
+        
+    return False
+
+def get_next_pages_to_scrape(batch_size=5):  # Reduced batch size to check more frequently
     """Get the next batch of pages to scrape, continuing from the highest completed page"""
     completed_pages = get_completed_pages()
     
@@ -47,7 +73,7 @@ def get_next_pages_to_scrape(batch_size=10):
         # Continue from the highest completed page + 1
         next_page = max(completed_pages) + 1
     
-    # Return the next batch of pages
+    # Return a smaller batch so we can check for 404 more frequently
     return list(range(next_page, next_page + batch_size))
 
 def random_delay(min_seconds, max_seconds):
@@ -178,7 +204,7 @@ def main():
     
     try:
         # Get the next batch of pages to scrape
-        pages_to_scrape = get_next_pages_to_scrape(batch_size=10)
+        pages_to_scrape = get_next_pages_to_scrape(batch_size=5)
         completed_pages = get_completed_pages()
         
         print(f"\n📊 Progress Summary:")
@@ -225,6 +251,20 @@ def main():
             # Use keyboard copy method
             content = copy_page_content(driver)
             
+            # Check if this is a 404 page
+            if is_404_page(content):
+                print(f"🚫 Page {page_number} is a 404 page - reached the end!")
+                print(f"✅ Last valid page was {page_number - 1}")
+                
+                # Create a marker file to indicate we've reached the end
+                end_marker_path = os.path.join(OUTPUT_DIR, "REACHED_END.txt")
+                with open(end_marker_path, 'w', encoding='utf-8') as f:
+                    f.write(f"Reached the end at page {page_number}. Last valid page was {page_number - 1}.\n")
+                    f.write(f"Completed pages: {completed_pages}\n")
+                
+                print("🎉 All valid pages have been scraped!")
+                break
+            
             if content and len(content.strip()) > 100:
                 # Save to file
                 file_path = os.path.join(OUTPUT_DIR, f"page_{page_number}.txt")
@@ -233,6 +273,10 @@ def main():
                 print(f"✓ Successfully saved page {page_number} ({len(content)} characters)")
             else:
                 print(f"✗ Failed to copy meaningful content from page {page_number}")
+                # Check if this might be a 404 due to very little content
+                if len(content.strip()) < 500:
+                    print(f"🚫 Very little content - this might be the end. Last valid page was {page_number - 1}")
+                    break
                 # Save empty file with note
                 file_path = os.path.join(OUTPUT_DIR, f"page_{page_number}_FAILED.txt")
                 with open(file_path, 'w', encoding='utf-8') as f:
@@ -262,5 +306,11 @@ def main():
         print("Browser closed.")
 
 if __name__ == "__main__":
-    main()
-    print("🎉 Scraping completed!")
+    # Check if we've already reached the end
+    end_marker_path = os.path.join(OUTPUT_DIR, "REACHED_END.txt")
+    if os.path.exists(end_marker_path):
+        print("✅ Script has already reached the end of valid pages.")
+        print("   Delete 'clutch_pages/REACHED_END.txt' to force restart.")
+    else:
+        main()
+        print("🎉 Scraping completed!")
