@@ -8,7 +8,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from webdriver_manager.chrome import ChromeDriverManager
-from selenium.webdriver.common.keys import Keys  # ADDED THIS IMPORT
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
@@ -321,9 +321,13 @@ def search_google_for_executive(driver, company_name, title):
             
             # Navigate directly to avoid new tabs
             driver.get(linkedin_url)
-            time.sleep(4)  # Increased wait for LinkedIn to load
             
-            # STEP 4: PREVENT SCROLLING AND REDIRECTS on LinkedIn
+            # STEP 4: ADDED TIME VARIANCE - Wait for LinkedIn to fully load with random delay
+            linkedin_load_delay = random.uniform(3, 6)  # Random delay between 3-6 seconds
+            print(f"  ⏳ Waiting {linkedin_load_delay:.1f} seconds for LinkedIn to fully load...")
+            time.sleep(linkedin_load_delay)
+            
+            # STEP 5: PREVENT SCROLLING AND REDIRECTS on LinkedIn
             prevent_scrolling_and_redirects(driver)
             
             # Check for any new tabs that might have opened anyway and close them
@@ -332,6 +336,12 @@ def search_google_for_executive(driver, company_name, title):
             # Verify we're actually on LinkedIn
             if "linkedin.com" in driver.current_url:
                 print("  ✅ Successfully reached LinkedIn profile")
+                
+                # STEP 6: ADDED ADDITIONAL RANDOM DELAY before SalesQL automation
+                pre_automation_delay = random.uniform(2, 4)  # Random delay between 2-4 seconds
+                print(f"  ⏳ Waiting {pre_automation_delay:.1f} seconds before SalesQL automation...")
+                time.sleep(pre_automation_delay)
+                
                 return True
             else:
                 print(f"  ❌ Failed to reach LinkedIn. Current URL: {driver.current_url}")
@@ -414,7 +424,7 @@ def main():
             success = search_google_for_executive(driver, company_name, TITLE_TO_SEARCH)
             
             if success:
-                # STEP 5: Run SalesQL automation ONLY (no copying)
+                # STEP 7: Run SalesQL automation ONLY (no copying)
                 automation_success = run_salesql_automation()
                 
                 if automation_success:
