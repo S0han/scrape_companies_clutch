@@ -11,7 +11,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 
 # Settings
-base_url = "https://clutch.co/logistics/manufacturing-companies?page={}&related_services=field_pp_sl_product_design"
+base_url = "https://clutch.co/logistics/manufacturing-companies?geona_id=840&page={}"
 start_page = 2
 OUTPUT_DIR = "clutch_pages"
 
@@ -62,7 +62,7 @@ def is_404_page(content):
         
     return False
 
-def get_next_pages_to_scrape(batch_size=5):  # Reduced batch size to check more frequently
+def get_next_pages_to_scrape(batch_size=25):  # Reduced batch size to check more frequently
     """Get the next batch of pages to scrape, continuing from the highest completed page"""
     completed_pages = get_completed_pages()
     
@@ -204,7 +204,7 @@ def main():
     
     try:
         # Get the next batch of pages to scrape
-        pages_to_scrape = get_next_pages_to_scrape(batch_size=5)
+        pages_to_scrape = get_next_pages_to_scrape(batch_size=25)
         completed_pages = get_completed_pages()
         
         print(f"\n📊 Progress Summary:")

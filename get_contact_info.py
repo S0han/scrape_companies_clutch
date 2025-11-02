@@ -2,15 +2,13 @@ import time
 import random
 import os
 import json
-import pyperclip
 import subprocess
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from webdriver_manager.chrome import ChromeDriverManager
-from selenium.webdriver.common.action_chains import ActionChains
-from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.common.keys import Keys  # ADDED THIS IMPORT
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
@@ -146,8 +144,6 @@ def setup_driver():
     # Connect to existing Chrome instance on port 9222
     chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
     
-    # REMOVED problematic options that cause compatibility issues
-    
     try:
         service = Service(ChromeDriverManager().install())
         driver = webdriver.Chrome(service=service, options=chrome_options)
@@ -266,182 +262,6 @@ def run_salesql_automation():
         print(f"  ❌ Error running SalesQL automation: {e}")
         return False
 
-def copy_page_content_robust(driver):
-    """ULTRA-ROBUST COPY: Multiple backup methods to ensure copy always works"""
-    content = ""
-    max_attempts = 4
-    
-    for attempt in range(max_attempts):
-        try:
-            print(f"  📋 Copy attempt {attempt + 1}/{max_attempts}...")
-            
-            # Clear clipboard first
-            pyperclip.copy("")
-            
-            # Click on body to ensure focus (without scrolling)
-            body = driver.find_element(By.TAG_NAME, "body")
-            driver.execute_script("arguments[0].click();", body)
-            random_delay(0.5, 1.0)
-            
-            if attempt == 0:
-                # METHOD 1: ActionChains with precise timing (most reliable)
-                print("    Trying ActionChains method...")
-                actions = ActionChains(driver)
-                
-                # Ctrl+A with delays
-                actions.key_down(Keys.CONTROL)
-                random_delay(0.1, 0.2)
-                actions.send_keys('a')
-                random_delay(0.1, 0.2)
-                actions.key_up(Keys.CONTROL)
-                actions.perform()
-                
-                random_delay(0.8, 1.2)
-                
-                # Ctrl+C with delays
-                actions = ActionChains(driver)
-                actions.key_down(Keys.CONTROL)
-                random_delay(0.1, 0.2)
-                actions.send_keys('c')
-                random_delay(0.1, 0.2)
-                actions.key_up(Keys.CONTROL)
-                actions.perform()
-                
-                random_delay(1.0, 1.5)
-                
-            elif attempt == 1:
-                # METHOD 2: Direct keyboard shortcuts
-                print("    Trying direct keyboard method...")
-                body.send_keys(Keys.CONTROL + 'a')
-                random_delay(0.8, 1.2)
-                body.send_keys(Keys.CONTROL + 'c')
-                random_delay(1.0, 1.5)
-                
-            elif attempt == 2:
-                # METHOD 3: JavaScript execCommand (fallback)
-                print("    Trying JavaScript execCommand method...")
-                driver.execute_script("document.execCommand('selectAll', false, null);")
-                random_delay(0.8, 1.2)
-                driver.execute_script("document.execCommand('copy', false, null);")
-                random_delay(1.0, 1.5)
-                
-            else:
-                # METHOD 4: Hybrid approach - click different elements first
-                print("    Trying hybrid method...")
-                # Try clicking different elements to ensure focus (without scrolling)
-                try:
-                    main_content = driver.find_element(By.TAG_NAME, "main")
-                    driver.execute_script("arguments[0].click();", main_content)
-                except:
-                    try:
-                        div_content = driver.find_element(By.TAG_NAME, "div")
-                        driver.execute_script("arguments[0].click();", div_content)
-                    except:
-                        driver.execute_script("arguments[0].click();", body)
-                
-                random_delay(0.5, 1.0)
-                
-                # Use ActionChains again but with different timing
-                actions = ActionChains(driver)
-                actions.key_down(Keys.CONTROL).send_keys('a').key_up(Keys.CONTROL)
-                actions.perform()
-                random_delay(1.0, 1.5)
-                
-                actions = ActionChains(driver)
-                actions.key_down(Keys.CONTROL).send_keys('c').key_up(Keys.CONTROL)
-                actions.perform()
-                random_delay(1.0, 1.5)
-            
-            # Get clipboard content
-            content = pyperclip.paste()
-            
-            # Validate content
-            if content and len(content.strip()) > 100:
-                print(f"    ✅ Method {attempt + 1} successful! Got {len(content)} characters")
-                return content
-            else:
-                print(f"    ❌ Method {attempt + 1} failed - clipboard empty or too short")
-                if content:
-                    print(f"    Content preview: {content[:100]}...")
-                
-                # Additional wait before next attempt
-                if attempt < max_attempts - 1:
-                    retry_delay = random_delay(1.0, 2.0)
-                    print(f"    Retrying in {retry_delay:.1f}s...")
-                    
-        except Exception as e:
-            print(f"    ❌ Method {attempt + 1} error: {e}")
-            if attempt < max_attempts - 1:
-                retry_delay = random_delay(1.0, 2.0)
-                print(f"    Retrying in {retry_delay:.1f}s...")
-    
-    # If all methods failed, try one last desperate attempt
-    print("  🚨 All methods failed, trying emergency fallback...")
-    try:
-        # Emergency method: Select via JavaScript and try multiple copy approaches
-        driver.execute_script("""
-            var range = document.createRange();
-            range.selectNode(document.body);
-            window.getSelection().removeAllRanges();
-            window.getSelection().addRange(range);
-        """)
-        random_delay(0.5, 1.0)
-        
-        # Try both copy methods
-        driver.execute_script("document.execCommand('copy');")
-        random_delay(0.5, 1.0)
-        
-        # Also try keyboard
-        body = driver.find_element(By.TAG_NAME, "body")
-        actions = ActionChains(driver)
-        actions.key_down(Keys.CONTROL).send_keys('c').key_up(Keys.CONTROL)
-        actions.perform()
-        random_delay(1.0, 1.5)
-        
-        content = pyperclip.paste()
-        if content and len(content.strip()) > 100:
-            print("    ✅ Emergency method worked!")
-            return content
-    except Exception as e:
-        print(f"    ❌ Emergency method also failed: {e}")
-    
-    return content
-
-def copy_salesql_contacts(driver, company_name):
-    """ROBUST VERSION: Uses multiple backup methods to ensure copy works"""
-    try:
-        print(f"  📂 Processing {company_name}...")
-        
-        # Run the Go automation script
-        automation_success = run_salesql_automation()
-        
-        if not automation_success:
-            print("  ❌ SalesQL automation failed")
-            return ""
-        
-        # Wait for data to load
-        print("  ⏳ Waiting for data to load...")
-        time.sleep(3)
-        
-        # Get current URL
-        current_url = driver.current_url
-        print(f"  📍 Current URL: {current_url}")
-        
-        # Use the robust copy method
-        content = copy_page_content_robust(driver)
-        
-        if content:
-            content_with_url = f"URL: {current_url}\n" + "="*50 + "\n" + content
-            print(f"  ✅ Successfully copied {len(content)} characters")
-            return content_with_url
-        else:
-            print("  ❌ All copy methods failed - no content was copied")
-            return ""
-        
-    except Exception as e:
-        print(f"  ❌ Error during SalesQL copy: {e}")
-        return ""
-
 def search_google_for_executive(driver, company_name, title):
     """ENHANCED Google search - prevents new tabs, scrolling, and redirects"""
     search_query = f'"{company_name}" {title} LinkedIn'
@@ -452,29 +272,44 @@ def search_google_for_executive(driver, company_name, title):
         # STEP 1: Navigate to Google in the SAME tab
         print("  🌐 Step 1: Going to Google...")
         driver.get("https://www.google.com")
-        time.sleep(2)
+        time.sleep(3)  # Increased wait time
         
-        # Accept cookies if present (quick attempt)
+        # Accept cookies if present (more robust attempt)
         try:
-            cookie_buttons = driver.find_elements(By.XPATH, "//button[contains(., 'Accept') or contains(., 'I agree')]")
+            cookie_buttons = driver.find_elements(By.XPATH, "//button[contains(., 'Accept') or contains(., 'I agree') or contains(., 'Accept all')]")
             for button in cookie_buttons:
                 if button.is_displayed():
+                    print("  🍪 Accepting cookies...")
                     button.click()
-                    time.sleep(1)
+                    time.sleep(2)
                     break
         except:
             pass
         
-        # Find search box and search
-        search_box = driver.find_element(By.NAME, "q")
+        # Find search box and search with better waiting
+        print("  ⌨️  Entering search query...")
+        search_box = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.NAME, "q"))
+        )
         search_box.clear()
-        search_box.send_keys(search_query)
-        time.sleep(1)
-        search_box.send_keys(Keys.RETURN)
-        time.sleep(3)
         
-        # Look for LinkedIn results
+        # Type slowly to mimic human behavior
+        for char in search_query:
+            search_box.send_keys(char)
+            time.sleep(0.05)  # Slow typing
+        
+        time.sleep(1)
+        print("  🔎 Submitting search...")
+        search_box.send_keys(Keys.RETURN)
+        time.sleep(4)  # Increased wait for search results
+        
+        # Look for LinkedIn results with multiple selectors
+        print("  🔗 Looking for LinkedIn results...")
         linkedin_links = driver.find_elements(By.XPATH, "//a[contains(@href, 'linkedin.com/in/') or contains(@href, 'linkedin.com/pub/')]")
+        
+        # Alternative selectors if first one fails
+        if not linkedin_links:
+            linkedin_links = driver.find_elements(By.XPATH, "//a[contains(@href, 'linkedin.com')]")
         
         if linkedin_links:
             print(f"  🔗 Step 2: Found {len(linkedin_links)} LinkedIn results")
@@ -482,10 +317,11 @@ def search_google_for_executive(driver, company_name, title):
             # Extract URL and navigate directly instead of clicking
             linkedin_url = linkedin_links[0].get_attribute("href")
             print(f"  🌐 Step 3: Navigating to LinkedIn contact page...")
+            print(f"  📍 LinkedIn URL: {linkedin_url}")
             
             # Navigate directly to avoid new tabs
             driver.get(linkedin_url)
-            time.sleep(3)
+            time.sleep(4)  # Increased wait for LinkedIn to load
             
             # STEP 4: PREVENT SCROLLING AND REDIRECTS on LinkedIn
             prevent_scrolling_and_redirects(driver)
@@ -493,9 +329,24 @@ def search_google_for_executive(driver, company_name, title):
             # Check for any new tabs that might have opened anyway and close them
             ensure_single_tab(driver)
             
-            return True
+            # Verify we're actually on LinkedIn
+            if "linkedin.com" in driver.current_url:
+                print("  ✅ Successfully reached LinkedIn profile")
+                return True
+            else:
+                print(f"  ❌ Failed to reach LinkedIn. Current URL: {driver.current_url}")
+                return False
         else:
             print("  ❌ No LinkedIn results found")
+            # Try to see what results we did get
+            try:
+                results = driver.find_elements(By.CSS_SELECTOR, "h3")[:5]
+                if results:
+                    print("  📄 Top search results:")
+                    for i, result in enumerate(results):
+                        print(f"    {i+1}. {result.text[:80]}...")
+            except:
+                pass
             return False
             
     except Exception as e:
@@ -559,33 +410,19 @@ def main():
             # Update progress to show we're working on this company
             update_current_company(company_name, progress_data)
             
-            # EXACT WORKFLOW: Google search -> LinkedIn contact page -> SalesQL -> Save data
+            # SIMPLIFIED WORKFLOW: Google search -> LinkedIn contact page -> SalesQL -> Move to next
             success = search_google_for_executive(driver, company_name, TITLE_TO_SEARCH)
             
             if success:
-                # STEP 5: Run SalesQL automation and copy data
-                contacts_content = copy_salesql_contacts(driver, company_name)
+                # STEP 5: Run SalesQL automation ONLY (no copying)
+                automation_success = run_salesql_automation()
                 
-                # STEP 6: Save data to file
-                safe_company_name = company_name.replace(' ', '_').replace('/', '_')
-                filename = f"{safe_company_name}_{TITLE_TO_SEARCH}_contacts.txt"
-                file_path = os.path.join(OUTPUT_DIR, filename)
-                
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    f.write(f"Company: {company_name}\n")
-                    f.write(f"Title: {TITLE_TO_SEARCH}\n")
-                    f.write(f"Scraped: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-                    f.write("=" * 60 + "\n")
-                    if contacts_content:
-                        f.write(contacts_content)
-                        print(f"✅ Step 7: Successfully saved contacts for {company_name}")
-                        print(f"  📁 File: {filename} ({len(contacts_content)} characters)")
-                        mark_company_complete(company_name, progress_data)
-                    else:
-                        f.write("NO CONTENT COPIED - All copy methods failed\n")
-                        print(f"❌ Failed to copy content for {company_name}")
-                        mark_company_failed(company_name, progress_data, "All copy methods failed")
-                
+                if automation_success:
+                    print(f"✅ Successfully processed {company_name} - SalesQL automation completed")
+                    mark_company_complete(company_name, progress_data)
+                else:
+                    print(f"❌ SalesQL automation failed for {company_name}")
+                    mark_company_failed(company_name, progress_data, "SalesQL automation failed")
             else:
                 print(f"❌ Could not find LinkedIn profile for {company_name}")
                 mark_company_failed(company_name, progress_data, "Could not find LinkedIn profile")
@@ -600,7 +437,7 @@ def main():
             
             # Simple delay before next company
             if company_name != companies_to_process[-1]:
-                delay = 5
+                delay = random.randint(5, 8)  # Random delay between 5-8 seconds
                 print(f"  ⏳ Waiting {delay} seconds before next company...")
                 time.sleep(delay)
 
