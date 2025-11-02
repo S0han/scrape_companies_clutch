@@ -3,6 +3,7 @@ import random
 import os
 import json
 import pyperclip
+import subprocess
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
@@ -262,48 +263,93 @@ def handle_human_verification(driver):
     print("  ✅ No blocking verification detected")
     return True
 
+def run_salesql_automation():
+    """Run the Go automation script to click SalesQL tab and Reveal button"""
+    try:
+        print("  🚀 Running SalesQL automation script...")
+        
+        # Path to your compiled Go executable
+        go_script_path = "./salesql_click_tab"
+        
+        # Check if the Go executable exists, if not build it
+        if not os.path.exists(go_script_path):
+            print("  🔨 Go executable not found, building...")
+            result = subprocess.run(["go", "build", "salesql_click_tab.go"], capture_output=True, text=True)
+            if result.returncode != 0:
+                print(f"  ❌ Failed to build Go executable: {result.stderr}")
+                return False
+            print("  ✅ Go executable built successfully!")
+        
+        # Run the Go script
+        print("  🖱️  Executing Go clicker...")
+        result = subprocess.run([go_script_path], capture_output=True, text=True)
+        
+        if result.returncode == 0:
+            print("  ✅ SalesQL automation completed successfully!")
+            if result.stdout:
+                print(f"  📝 Output: {result.stdout}")
+            return True
+        else:
+            print(f"  ❌ SalesQL automation failed with error: {result.stderr}")
+            return False
+            
+    except Exception as e:
+        print(f"  ❌ Error running SalesQL automation: {e}")
+        return False
+
 def copy_salesql_contacts(driver):
-    """Click SalesQL tab and copy ALL page content"""
+    """Let Go automation handle SalesQL completely, then copy ALL page content"""
     try:
         pyperclip.copy("")  # Clear clipboard first
         
-        print("  Looking for SalesQL extension...")
-        random_delay(2, 3)
+        print("  📂 Starting SalesQL automation...")
         
-        # Try common SalesQL selectors
-        salesql_selectors = [
-            "//*[contains(text(), 'SalesQL')]",
-            "//*[contains(@class, 'salesql')]",
-            "//*[contains(@id, 'salesql')]",
-            "//button[contains(text(), 'SalesQL')]",
-            "//div[contains(text(), 'SalesQL')]",
-            "//span[contains(text(), 'SalesQL')]"
-        ]
+        # Run the Go automation script - let it handle everything
+        automation_success = run_salesql_automation()
         
-        salesql_clicked = False
-        for selector in salesql_selectors:
-            try:
-                element = WebDriverWait(driver, 8).until(
-                    EC.element_to_be_clickable((By.XPATH, selector))
-                )
-                print("  Found SalesQL, clicking to open...")
-                human_like_mouse_movement(driver, element)
-                element.click()
-                salesql_clicked = True
-                break
-            except:
-                continue
+        if not automation_success:
+            print("  ❌ SalesQL automation failed")
+            return ""
         
-        if not salesql_clicked:
-            print("  ⚠️  SalesQL not found - will try to copy page anyway")
+        # Wait longer for everything to fully load after Go automation
+        print("  ⏳ Waiting for data to fully load...")
+        random_delay(4, 8)  # Increased wait time
         
-        # Wait for SalesQL data to load (if clicked)
-        if salesql_clicked:
-            data_load_delay = random_delay(3, 6)
-            print(f"  Waiting for SalesQL data (waited {data_load_delay:.1f}s)")
+        # Get current URL before copying
+        current_url = driver.current_url
+        print(f"  📍 Current URL: {current_url}")
         
-        # SIMPLE: Select ALL page content (including SalesQL data)
-        print("  Selecting ALL page content...")
+        # Now select ALL page content (including SalesQL if open)
+        print("  📋 Selecting ALL page content...")
+        
+        # Method 1: Try JavaScript approach first (more reliable)
+        try:
+            print("  🔧 Using JavaScript method to select and copy content...")
+            content = driver.execute_script("""
+                // Select all content
+                document.execCommand('selectAll');
+                
+                // Copy to clipboard
+                var success = document.execCommand('copy');
+                
+                if (success) {
+                    // Get the selected text
+                    var selection = window.getSelection();
+                    return selection.toString();
+                } else {
+                    return "";
+                }
+            """)
+            
+            if content:
+                content_with_url = f"URL: {current_url}\n" + "="*50 + "\n" + content
+                print(f"  ✅ Successfully copied {len(content)} characters using JavaScript")
+                return content_with_url
+        except Exception as js_error:
+            print(f"  ⚠️  JavaScript method failed: {js_error}")
+        
+        # Method 2: Fallback to traditional Ctrl+A/Ctrl+C
+        print("  🔧 Falling back to keyboard method...")
         
         # Click on body to ensure focus
         body = driver.find_element(By.TAG_NAME, "body")
@@ -312,11 +358,10 @@ def copy_salesql_contacts(driver):
         random_delay(0.5, 1.2)
         
         # Ctrl+A (Select All entire page)
+        print("  ⌨️  Pressing Ctrl+A...")
         actions = ActionChains(driver)
         actions.key_down(Keys.CONTROL)
-        random_delay(0.1, 0.3)
         actions.send_keys('a')
-        random_delay(0.1, 0.3)
         actions.key_up(Keys.CONTROL)
         actions.perform()
         
@@ -327,12 +372,10 @@ def copy_salesql_contacts(driver):
         random_delay(0.4, 0.9)
         
         # Ctrl+C (Copy everything)
-        print("  Copying ALL content to clipboard...")
+        print("  ⌨️  Pressing Ctrl+C...")
         actions = ActionChains(driver)
         actions.key_down(Keys.CONTROL)
-        random_delay(0.1, 0.25)
         actions.send_keys('c')
-        random_delay(0.1, 0.25)
         actions.key_up(Keys.CONTROL)
         actions.perform()
         
@@ -342,33 +385,34 @@ def copy_salesql_contacts(driver):
         # Get everything that was copied
         content = pyperclip.paste()
         
-        if content and len(content.strip()) > 10:
-            return content
-        
-        # Fallback: try JavaScript copy
-        print("  Primary method failed, trying fallback...")
-        random_delay(1.0, 2.0)
-        
-        body.click()
-        random_delay(0.3, 0.8)
-        
-        driver.execute_script("document.execCommand('selectAll', false, null);")
-        random_delay(0.5, 1.2)
-        driver.execute_script("document.execCommand('copy', false, null);")
-        random_delay(1.0, 2.0)
-        
-        content = pyperclip.paste()
-        return content
+        # ALWAYS save whatever content we got (NO VALIDATION)
+        if content:
+            # Add URL to the content
+            content_with_url = f"URL: {current_url}\n" + "="*50 + "\n" + content
+            print(f"  ✅ Successfully copied {len(content)} characters + URL")
+            return content_with_url
+        else:
+            print("  ❌ Clipboard is empty - no content was copied")
+            # Try one more method - get page source
+            print("  🔧 Trying page source method...")
+            page_source = driver.page_source
+            if page_source and len(page_source) > 100:
+                content_with_url = f"URL: {current_url}\n" + "="*50 + "\n" + "PAGE SOURCE:\n" + page_source
+                print(f"  ✅ Successfully copied page source ({len(page_source)} characters)")
+                return content_with_url
+            else:
+                print("  ❌ All copy methods failed")
+                return ""
         
     except Exception as e:
-        print(f"  Error during SalesQL copy: {e}")
+        print(f"  ❌ Error during SalesQL copy: {e}")
         return ""
 
 def search_google_for_executive(driver, company_name, title):
     """Perform Google search for company executive with human-like behavior"""
     search_query = f'"{company_name}" {title} LinkedIn'
     
-    print(f"  Searching: {search_query}")
+    print(f"  🔍 Searching: {search_query}")
     
     try:
         # Navigate to Google with random delay
@@ -403,7 +447,7 @@ def search_google_for_executive(driver, company_name, title):
         search_box = driver.find_element(By.NAME, "q")
         
         # Human-like typing with variable speed
-        print("  Typing search query...")
+        print("  ⌨️  Typing search query...")
         for char in search_query:
             search_box.send_keys(char)
             # Variable typing speed - sometimes faster, sometimes slower
@@ -414,14 +458,14 @@ def search_google_for_executive(driver, company_name, title):
         
         # Random pause before submitting (like human thinking)
         thinking_delay = random_delay(0.8, 2.5)
-        print(f"  Submitting search (thought for {thinking_delay:.1f}s)...")
+        print(f"  💭 Submitting search (thought for {thinking_delay:.1f}s)...")
         
         # Press enter
         search_box.send_keys(Keys.RETURN)
         
         # Wait for results with variable time
         results_delay = random_delay(3, 8)
-        print(f"  Waiting for results (waited {results_delay:.1f}s)")
+        print(f"  ⏳ Waiting for results (waited {results_delay:.1f}s)")
         
         # Check for human verification after search (but don't block)
         handle_human_verification(driver)  # Just check, don't block
@@ -433,7 +477,7 @@ def search_google_for_executive(driver, company_name, title):
         linkedin_links = driver.find_elements(By.XPATH, "//a[contains(@href, 'linkedin.com/in/') or contains(@href, 'linkedin.com/pub/')]")
         
         if linkedin_links:
-            print(f"  Found {len(linkedin_links)} LinkedIn results")
+            print(f"  🔗 Found {len(linkedin_links)} LinkedIn results")
             
             # Click the first relevant LinkedIn result with human-like behavior
             for link in linkedin_links[:3]:
@@ -441,7 +485,7 @@ def search_google_for_executive(driver, company_name, title):
                     link_text = link.text.lower() if link.text else ""
                     href = link.get_attribute('href').lower() if link.get_attribute('href') else ""
                     if company_name.lower() in link_text or company_name.lower() in href or title.lower() in link_text:
-                        print("  Clicking relevant LinkedIn profile...")
+                        print("  🖱️  Clicking relevant LinkedIn profile...")
                         human_like_mouse_movement(driver, link)
                         random_delay(0.5, 1.2)  # Human hesitation before click
                         link.click()
@@ -450,17 +494,17 @@ def search_google_for_executive(driver, company_name, title):
                     continue
             
             # If no specific match, click the first LinkedIn result
-            print("  Clicking first LinkedIn result...")
+            print("  🖱️  Clicking first LinkedIn result...")
             human_like_mouse_movement(driver, linkedin_links[0])
             random_delay(0.3, 1.0)  # Human hesitation
             linkedin_links[0].click()
             return True
         else:
-            print("  No LinkedIn results found")
+            print("  ❌ No LinkedIn results found")
             return False
             
     except Exception as e:
-        print(f"  Error during Google search: {e}")
+        print(f"  ❌ Error during Google search: {e}")
         return False
 
 def main():
@@ -536,31 +580,30 @@ def main():
                 # Copy SalesQL contacts (entire page content)
                 contacts_content = copy_salesql_contacts(driver)
                 
-                if contacts_content and len(contacts_content.strip()) > 50:
-                    # Save to file with title in filename
-                    safe_company_name = company_name.replace(' ', '_').replace('/', '_')
-                    filename = f"{safe_company_name}_{TITLE_TO_SEARCH}_contacts.txt"
-                    file_path = os.path.join(OUTPUT_DIR, filename)
-                    
-                    with open(file_path, 'w', encoding='utf-8') as f:
-                        f.write(f"Company: {company_name}\n")
-                        f.write(f"Title: {TITLE_TO_SEARCH}\n")
-                        f.write(f"Scraped: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-                        f.write("=" * 60 + "\n")
+                # ALWAYS save whatever content we got (even if empty)
+                # Save to file with title in filename
+                safe_company_name = company_name.replace(' ', '_').replace('/', '_')
+                filename = f"{safe_company_name}_{TITLE_TO_SEARCH}_contacts.txt"
+                file_path = os.path.join(OUTPUT_DIR, filename)
+                
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    f.write(f"Company: {company_name}\n")
+                    f.write(f"Title: {TITLE_TO_SEARCH}\n")
+                    f.write(f"Scraped: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                    f.write("=" * 60 + "\n")
+                    if contacts_content:
                         f.write(contacts_content)
-                    
-                    print(f"✓ Successfully saved contacts for {company_name} ({TITLE_TO_SEARCH})")
-                    print(f"  File: {filename} ({len(contacts_content)} characters)")
-                    
-                    # Mark as completed
-                    mark_company_complete(company_name, progress_data)
-                    
-                else:
-                    print(f"✗ No meaningful content found for {company_name}")
-                    # Mark as failed
-                    mark_company_failed(company_name, progress_data, "No meaningful content found")
+                        print(f"✅ Successfully saved contacts for {company_name} ({TITLE_TO_SEARCH})")
+                        print(f"  📁 File: {filename} ({len(contacts_content)} characters)")
+                    else:
+                        f.write("NO CONTENT COPIED - All copy methods failed\n")
+                        print(f"⚠️  Saved empty file for {company_name} - no content was copied")
+                
+                # ALWAYS mark as completed regardless of content
+                mark_company_complete(company_name, progress_data)
+                
             else:
-                print(f"✗ Could not find LinkedIn profile for {company_name}")
+                print(f"❌ Could not find LinkedIn profile for {company_name}")
                 # Mark as failed
                 mark_company_failed(company_name, progress_data, "Could not find LinkedIn profile")
             
@@ -573,13 +616,13 @@ def main():
             if company_name != companies_to_process[-1]:
                 if random.random() < 0.15:  # 15% chance of much longer break
                     delay = random.uniform(25, 45)
-                    print(f"  Taking an extended break... ({delay:.1f}s)")
+                    print(f"  ☕ Taking an extended break... ({delay:.1f}s)")
                 elif random.random() < 0.3:  # 30% chance of longer break
                     delay = random.uniform(15, 30)
-                    print(f"  Taking a longer break... ({delay:.1f}s)")
+                    print(f"  ☕ Taking a longer break... ({delay:.1f}s)")
                 else:
                     delay = random.uniform(8, 20)
-                    print(f"  Waiting {delay:.1f} seconds before next company...")
+                    print(f"  ⏳ Waiting {delay:.1f} seconds before next company...")
                 time.sleep(delay)
             else:
                 final_delay = random_delay(3, 8)
