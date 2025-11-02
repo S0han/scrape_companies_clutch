@@ -146,10 +146,20 @@ def setup_driver():
     # Connect to existing Chrome instance on port 9222
     chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
     
+    # REMOVED problematic options that cause compatibility issues
+    
     try:
         service = Service(ChromeDriverManager().install())
         driver = webdriver.Chrome(service=service, options=chrome_options)
         print("✅ Successfully connected to existing Chrome browser!")
+        
+        # Disable scrolling and new windows via JavaScript instead of Chrome options
+        driver.execute_script("""
+            window.open = function() { return window; };
+            window.scrollTo = function() {};
+            window.scrollBy = function() {};
+            document.addEventListener('wheel', function(e) { e.preventDefault(); }, { passive: false });
+        """)
         return driver
     except Exception as e:
         print(f"❌ Could not connect to existing browser: {e}")
@@ -157,6 +167,70 @@ def setup_driver():
         print("   On macOS: /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome --remote-debugging-port=9222")
         print("   Then run this script again.")
         exit(1)
+
+def ensure_single_tab(driver):
+    """ENSURE SINGLE TAB: Close any new tabs and return to original tab"""
+    try:
+        if len(driver.window_handles) > 1:
+            print(f"  ⚠️  Found {len(driver.window_handles)} tabs, closing extras...")
+            
+            # Switch to the first/original tab
+            original_tab = driver.window_handles[0]
+            driver.switch_to.window(original_tab)
+            
+            # Close all other tabs
+            for handle in driver.window_handles[1:]:
+                driver.switch_to.window(handle)
+                driver.close()
+            
+            # Switch back to original tab
+            driver.switch_to.window(original_tab)
+            print(f"  ✅ Closed extra tabs, back to original tab: {driver.current_url}")
+            
+            return True
+        return False
+    except Exception as e:
+        print(f"  ⚠️  Error managing tabs: {e}")
+        # Try to recover by switching to first tab
+        try:
+            driver.switch_to.window(driver.window_handles[0])
+            return True
+        except:
+            return False
+
+def prevent_scrolling_and_redirects(driver):
+    """PREVENT SCROLLING AND REDIRECTS on LinkedIn pages"""
+    try:
+        # Inject JavaScript to prevent scrolling and redirects
+        driver.execute_script("""
+            // Prevent all scrolling
+            window.scrollTo = function() {};
+            window.scrollBy = function() {};
+            window.scroll = function() {};
+            
+            // Prevent wheel/touch scrolling
+            document.addEventListener('wheel', function(e) { e.preventDefault(); }, { passive: false });
+            document.addEventListener('touchmove', function(e) { e.preventDefault(); }, { passive: false });
+            
+            // Prevent link clicks that might redirect
+            document.addEventListener('click', function(e) {
+                if (e.target.tagName === 'A' || e.target.closest('a')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+            
+            // Prevent form submissions
+            document.addEventListener('submit', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }, true);
+            
+            console.log('Scrolling and redirects prevented');
+        """)
+        print("  🔒 Scrolling and redirects prevented on current page")
+    except Exception as e:
+        print(f"  ⚠️  Could not prevent scrolling/redirects: {e}")
 
 def run_salesql_automation():
     """Run the Go automation script to click SalesQL tab and Reveal button"""
@@ -204,9 +278,9 @@ def copy_page_content_robust(driver):
             # Clear clipboard first
             pyperclip.copy("")
             
-            # Click on body to ensure focus
+            # Click on body to ensure focus (without scrolling)
             body = driver.find_element(By.TAG_NAME, "body")
-            body.click()
+            driver.execute_script("arguments[0].click();", body)
             random_delay(0.5, 1.0)
             
             if attempt == 0:
@@ -254,16 +328,16 @@ def copy_page_content_robust(driver):
             else:
                 # METHOD 4: Hybrid approach - click different elements first
                 print("    Trying hybrid method...")
-                # Try clicking different elements to ensure focus
+                # Try clicking different elements to ensure focus (without scrolling)
                 try:
                     main_content = driver.find_element(By.TAG_NAME, "main")
-                    main_content.click()
+                    driver.execute_script("arguments[0].click();", main_content)
                 except:
                     try:
                         div_content = driver.find_element(By.TAG_NAME, "div")
-                        div_content.click()
+                        driver.execute_script("arguments[0].click();", div_content)
                     except:
-                        body.click()
+                        driver.execute_script("arguments[0].click();", body)
                 
                 random_delay(0.5, 1.0)
                 
@@ -369,13 +443,14 @@ def copy_salesql_contacts(driver, company_name):
         return ""
 
 def search_google_for_executive(driver, company_name, title):
-    """SIMPLIFIED Google search - just get to LinkedIn"""
+    """ENHANCED Google search - prevents new tabs, scrolling, and redirects"""
     search_query = f'"{company_name}" {title} LinkedIn'
     
     print(f"  🔍 Searching: {search_query}")
     
     try:
-        # Navigate to Google
+        # STEP 1: Navigate to Google in the SAME tab
+        print("  🌐 Step 1: Going to Google...")
         driver.get("https://www.google.com")
         time.sleep(2)
         
@@ -392,6 +467,7 @@ def search_google_for_executive(driver, company_name, title):
         
         # Find search box and search
         search_box = driver.find_element(By.NAME, "q")
+        search_box.clear()
         search_box.send_keys(search_query)
         time.sleep(1)
         search_box.send_keys(Keys.RETURN)
@@ -401,12 +477,22 @@ def search_google_for_executive(driver, company_name, title):
         linkedin_links = driver.find_elements(By.XPATH, "//a[contains(@href, 'linkedin.com/in/') or contains(@href, 'linkedin.com/pub/')]")
         
         if linkedin_links:
-            print(f"  🔗 Found {len(linkedin_links)} LinkedIn results")
+            print(f"  🔗 Step 2: Found {len(linkedin_links)} LinkedIn results")
             
-            # Click the first LinkedIn result
-            print("  🖱️  Clicking first LinkedIn result...")
-            linkedin_links[0].click()
+            # Extract URL and navigate directly instead of clicking
+            linkedin_url = linkedin_links[0].get_attribute("href")
+            print(f"  🌐 Step 3: Navigating to LinkedIn contact page...")
+            
+            # Navigate directly to avoid new tabs
+            driver.get(linkedin_url)
             time.sleep(3)
+            
+            # STEP 4: PREVENT SCROLLING AND REDIRECTS on LinkedIn
+            prevent_scrolling_and_redirects(driver)
+            
+            # Check for any new tabs that might have opened anyway and close them
+            ensure_single_tab(driver)
+            
             return True
         else:
             print("  ❌ No LinkedIn results found")
@@ -467,17 +553,20 @@ def main():
         for company_name in companies_to_process:
             print(f"\n--- Processing {company_name} ({companies_to_process.index(company_name) + 1}/{len(companies_to_process)}) ---")
             
+            # SAFETY CHECK: Ensure we're in single tab mode before starting
+            ensure_single_tab(driver)
+            
             # Update progress to show we're working on this company
             update_current_company(company_name, progress_data)
             
-            # Search Google for executive
+            # EXACT WORKFLOW: Google search -> LinkedIn contact page -> SalesQL -> Save data
             success = search_google_for_executive(driver, company_name, TITLE_TO_SEARCH)
             
             if success:
-                # Copy SalesQL contacts
+                # STEP 5: Run SalesQL automation and copy data
                 contacts_content = copy_salesql_contacts(driver, company_name)
                 
-                # ALWAYS save whatever content we got (even if empty)
+                # STEP 6: Save data to file
                 safe_company_name = company_name.replace(' ', '_').replace('/', '_')
                 filename = f"{safe_company_name}_{TITLE_TO_SEARCH}_contacts.txt"
                 file_path = os.path.join(OUTPUT_DIR, filename)
@@ -489,7 +578,7 @@ def main():
                     f.write("=" * 60 + "\n")
                     if contacts_content:
                         f.write(contacts_content)
-                        print(f"✅ Successfully saved contacts for {company_name} ({TITLE_TO_SEARCH})")
+                        print(f"✅ Step 7: Successfully saved contacts for {company_name}")
                         print(f"  📁 File: {filename} ({len(contacts_content)} characters)")
                         mark_company_complete(company_name, progress_data)
                     else:
@@ -499,8 +588,10 @@ def main():
                 
             else:
                 print(f"❌ Could not find LinkedIn profile for {company_name}")
-                # Mark as failed
                 mark_company_failed(company_name, progress_data, "Could not find LinkedIn profile")
+            
+            # FINAL SAFETY CHECK: Before next company, ensure single tab
+            ensure_single_tab(driver)
             
             # Check if we've reached MAX_RUNS
             if MAX_RUNS > 0 and progress_data.get("run_count", 0) >= MAX_RUNS:
@@ -518,6 +609,8 @@ def main():
         print("💡 Progress has been saved. You can restart the script to resume where you left off.")
     
     finally:
+        # FINAL cleanup: Ensure we leave browser in single tab state
+        ensure_single_tab(driver)
         print("Script finished. Your browser remains open.")
 
 if __name__ == "__main__":
