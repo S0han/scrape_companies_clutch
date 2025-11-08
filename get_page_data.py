@@ -9,10 +9,11 @@ from selenium.webdriver.chrome.service import Service
 from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
+from selenium.common.exceptions import NoSuchElementException
 
-# Settings
-base_url = "https://clutch.co/logistics/manufacturing-companies?geona_id=840&page={}"
-start_page = 2
+# Settings - just paste your base URL here
+base_url = "https://clutch.co/logistics/manufacturing-companies?geona_id=840&industries=field_pp_if_manufacturing"
+start_page = 1
 OUTPUT_DIR = "clutch_pages"
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -62,7 +63,7 @@ def is_404_page(content):
         
     return False
 
-def get_next_pages_to_scrape(batch_size=25):  # Reduced batch size to check more frequently
+def get_next_pages_to_scrape(batch_size=50):
     """Get the next batch of pages to scrape, continuing from the highest completed page"""
     completed_pages = get_completed_pages()
     
@@ -73,7 +74,6 @@ def get_next_pages_to_scrape(batch_size=25):  # Reduced batch size to check more
         # Continue from the highest completed page + 1
         next_page = max(completed_pages) + 1
     
-    # Return a smaller batch so we can check for 404 more frequently
     return list(range(next_page, next_page + batch_size))
 
 def random_delay(min_seconds, max_seconds):
@@ -83,20 +83,13 @@ def random_delay(min_seconds, max_seconds):
     return delay
 
 def setup_driver():
-    """Setup and return Chrome driver with visible browser"""
+    """Setup and return Chrome driver connected to existing browser instance"""
     chrome_options = Options()
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_argument("--window-size=1200,800")
-    # Remove automation flags to avoid detection
-    chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    chrome_options.add_experimental_option('useAutomationExtension', False)
+    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
     
-    service = Service(ChromeDriverManager().install())
-    driver = webdriver.Chrome(service=service, options=chrome_options)
+    # Use the existing Chrome instance with remote debugging
+    driver = webdriver.Chrome(options=chrome_options)
     
-    # Mask automation
-    driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
     return driver
 
 def human_like_scroll(driver):
@@ -119,9 +112,6 @@ def human_like_scroll(driver):
         
         # Random pause between scrolls
         pause = random_delay(0.2, 0.8)
-        
-        # Random scroll speed variation
-        scroll_delay = random_delay(min_speed, max_speed)
 
 def copy_page_content(driver):
     """Use keyboard shortcuts to select all and copy page content with human-like timing"""
@@ -197,113 +187,128 @@ def copy_page_content(driver):
         print(f"  Error during copy: {e}")
         return ""
 
+def build_url(page_number):
+    """Build the URL for a specific page number"""
+    if page_number == 1:
+        return base_url
+    else:
+        return f"{base_url}&page={page_number}"
+
+def scrape_single_page(driver, page_number):
+    """Scrape a single page using the existing browser instance"""
+    print(f"--- Processing page {page_number} ---")
+    
+    url = build_url(page_number)
+    print(f"URL: {url}")
+    
+    # Random delay before navigation
+    pre_nav_delay = random_delay(0.5, 2.0)
+    
+    # Navigate to page
+    driver.get(url)
+    print("  Page loaded, waiting for content...")
+    
+    # Wait for page to fully load - variable time based on page complexity
+    initial_load = random_delay(3.5, 7.5)
+    print(f"  Initial load complete (waited {initial_load:.1f}s)")
+    
+    # Human-like scrolling behavior
+    human_like_scroll(driver)
+    
+    # Random pause after scrolling
+    post_scroll_delay = random_delay(0.8, 1.8)
+    
+    # Scroll back to top with variable speed
+    print("  Returning to top...")
+    scroll_top_speed = random_delay(0.5, 1.2)
+    driver.execute_script("window.scrollTo(0, 0);")
+    
+    # Brief pause before starting copy process
+    random_delay(0.5, 1.2)
+    
+    # Use keyboard copy method
+    content = copy_page_content(driver)
+    
+    # Check if this is a 404 page
+    if is_404_page(content):
+        print(f"🚫 Page {page_number} is a 404 page - reached the end!")
+        return "END", content
+    
+    if content and len(content.strip()) > 100:
+        # Save to file
+        file_path = os.path.join(OUTPUT_DIR, f"page_{page_number}.txt")
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(content)
+        print(f"✓ Successfully saved page {page_number} ({len(content)} characters)")
+        return "SUCCESS", content
+    else:
+        print(f"✗ Failed to copy meaningful content from page {page_number}")
+        # Check if this might be a 404 due to very little content
+        if len(content.strip()) < 500:
+            print(f"🚫 Very little content - this might be the end.")
+            return "END", content
+        # Save empty file with note
+        file_path = os.path.join(OUTPUT_DIR, f"page_{page_number}_FAILED.txt")
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(f"Failed to copy content from {url}")
+        return "FAILED", content
+
 def main():
-    print("Setting up Chrome driver...")
-    setup_delay = random_delay(1.0, 3.0)  # Random setup time
+    # Get the next batch of pages to scrape
+    pages_to_scrape = get_next_pages_to_scrape(batch_size=50)
+    completed_pages = get_completed_pages()
+    
+    print(f"\n📊 Progress Summary:")
+    print(f"   Already completed: {completed_pages}")
+    print(f"   Next pages to scrape: {pages_to_scrape}")
+    
+    if not pages_to_scrape:
+        print("❌ No pages to scrape. Something might be wrong.")
+        return
+    
+    print(f"\n🚀 Starting with page {pages_to_scrape[0]}...")
+    
+    # Setup driver once and reuse it for all pages
+    print("Setting up browser connection...")
     driver = setup_driver()
     
     try:
-        # Get the next batch of pages to scrape
-        pages_to_scrape = get_next_pages_to_scrape(batch_size=25)
-        completed_pages = get_completed_pages()
-        
-        print(f"\n📊 Progress Summary:")
-        print(f"   Already completed: {completed_pages}")
-        print(f"   Next pages to scrape: {pages_to_scrape}")
-        
-        if not pages_to_scrape:
-            print("❌ No pages to scrape. Something might be wrong.")
-            return
-        
-        print(f"\n🚀 Starting with page {pages_to_scrape[0]}...")
-        random_delay(1, 2)  # Brief pause before starting
-        
         for page_number in pages_to_scrape:
-            url = base_url.format(page_number)
-            print(f"\n--- Processing page {page_number} ---")
-            print(f"URL: {url}")
+            # Scrape one page at a time using the same browser
+            status, content = scrape_single_page(driver, page_number)
             
-            # Random delay before navigation
-            pre_nav_delay = random_delay(0.5, 2.0)
-            
-            # Navigate to page
-            driver.get(url)
-            print("  Page loaded, waiting for content...")
-            
-            # Wait for page to fully load - variable time based on page complexity
-            initial_load = random_delay(3.5, 7.5)
-            print(f"  Initial load complete (waited {initial_load:.1f}s)")
-            
-            # Human-like scrolling behavior
-            human_like_scroll(driver)
-            
-            # Random pause after scrolling
-            post_scroll_delay = random_delay(0.8, 1.8)
-            
-            # Scroll back to top with variable speed
-            print("  Returning to top...")
-            scroll_top_speed = random_delay(0.5, 1.2)
-            driver.execute_script("window.scrollTo(0, 0);")
-            
-            # Brief pause before starting copy process
-            random_delay(0.5, 1.2)
-            
-            # Use keyboard copy method
-            content = copy_page_content(driver)
-            
-            # Check if this is a 404 page
-            if is_404_page(content):
-                print(f"🚫 Page {page_number} is a 404 page - reached the end!")
+            if status == "END":
                 print(f"✅ Last valid page was {page_number - 1}")
-                
                 # Create a marker file to indicate we've reached the end
                 end_marker_path = os.path.join(OUTPUT_DIR, "REACHED_END.txt")
                 with open(end_marker_path, 'w', encoding='utf-8') as f:
                     f.write(f"Reached the end at page {page_number}. Last valid page was {page_number - 1}.\n")
                     f.write(f"Completed pages: {completed_pages}\n")
-                
                 print("🎉 All valid pages have been scraped!")
                 break
-            
-            if content and len(content.strip()) > 100:
-                # Save to file
-                file_path = os.path.join(OUTPUT_DIR, f"page_{page_number}.txt")
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    f.write(content)
-                print(f"✓ Successfully saved page {page_number} ({len(content)} characters)")
-            else:
-                print(f"✗ Failed to copy meaningful content from page {page_number}")
-                # Check if this might be a 404 due to very little content
-                if len(content.strip()) < 500:
-                    print(f"🚫 Very little content - this might be the end. Last valid page was {page_number - 1}")
-                    break
-                # Save empty file with note
-                file_path = os.path.join(OUTPUT_DIR, f"page_{page_number}_FAILED.txt")
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    f.write(f"Failed to copy content from {url}")
-            
-            # Delay before next page - longer breaks sometimes
-            if page_number != pages_to_scrape[-1]:  # If not the last page in this batch
-                if random.random() < 0.2:  # 20% chance of longer break
-                    delay = random.uniform(12, 25)
-                    print(f"  Taking a longer break... ({delay:.1f}s)")
-                else:
-                    delay = random.uniform(6, 15)
-                    print(f"  Waiting {delay:.1f} seconds before next page...")
-                time.sleep(delay)
-            else:
-                final_delay = random_delay(3, 8)
-                print(f"Batch completed! Browser will close in {final_delay:.1f} seconds...")
-
+            elif status == "SUCCESS":
+                # Delay before next page - longer breaks sometimes
+                if page_number != pages_to_scrape[-1]:  # If not the last page in this batch
+                    if random.random() < 0.2:  # 20% chance of longer break
+                        delay = random.uniform(12, 25)
+                        print(f"  Taking a longer break... ({delay:.1f}s)")
+                    else:
+                        delay = random.uniform(6, 15)
+                        print(f"  Waiting {delay:.1f} seconds before next page...")
+                    time.sleep(delay)
+                    # Browser stays on current page during the wait - no navigation to about:blank
+            elif status == "ERROR":
+                print(f"❌ Error scraping page {page_number}, moving to next page...")
+                # Continue with next page even if this one failed
+                
     except Exception as e:
         print(f"Error during scraping: {e}")
-        print("Browser will remain open for debugging. Close it manually when done.")
-        debug_delay = random_delay(2, 5)
-        input("Press Enter to close browser...")
-    
+        print("Browser will remain open for debugging.")
+        import traceback
+        traceback.print_exc()
     finally:
-        driver.quit()
-        print("Browser closed.")
+        # Don't quit the driver - let the browser stay open with the last page
+        print("Browser remains open with the last page.")
 
 if __name__ == "__main__":
     # Check if we've already reached the end
@@ -312,5 +317,18 @@ if __name__ == "__main__":
         print("✅ Script has already reached the end of valid pages.")
         print("   Delete 'clutch_pages/REACHED_END.txt' to force restart.")
     else:
-        main()
+        # First, verify that Chrome is running with remote debugging
+        try:
+            test_driver = setup_driver()
+            test_driver.get("about:blank")
+            test_driver.quit()
+            print("✅ Successfully connected to Chrome with remote debugging!")
+            main()
+        except Exception as e:
+            print(f"❌ Failed to connect to Chrome with remote debugging on port 9222")
+            print("Make sure you're running Chrome with:")
+            print("/Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome \\")
+            print("    --remote-debugging-port=9222 \\")
+            print("    --user-data-dir=/tmp/chrome_debug_profile")
+            exit(1)
         print("🎉 Scraping completed!")

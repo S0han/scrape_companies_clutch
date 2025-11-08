@@ -5,6 +5,28 @@ import pandas as pd
 PAGES_DIR = "clutch_pages"
 OUTPUT_FILE = "clutch_data.xlsx"
 
+def get_incremented_filename(base_filename):
+    """Generate an incremented filename if the base filename already exists."""
+    name, ext = os.path.splitext(base_filename)
+    counter = 1
+    new_filename = base_filename
+    
+    # Check if base filename exists
+    while os.path.exists(new_filename):
+        # Extract number from filename if it follows the pattern
+        match = re.match(r"(.*?)(\d+)$", name)
+        if match:
+            base_name = match.group(1)
+            counter = int(match.group(2)) + 1
+            name = f"{base_name}{counter}"
+        else:
+            name = f"{name}_{counter}"
+            counter += 1
+        
+        new_filename = f"{name}{ext}"
+    
+    return new_filename
+
 def parse_company_block(block_lines):
     """Extract company name and services with percentages."""
     company = {
@@ -103,11 +125,14 @@ def main():
             except Exception as e:
                 print(f"  Error processing {filename}: {e}")
     
-    # Save to Excel
+    # Save to Excel with incremented filename if needed
     if all_companies:
         df = pd.DataFrame(all_companies)
-        df.to_excel(OUTPUT_FILE, index=False)
-        print(f"Saved {len(all_companies)} companies to {OUTPUT_FILE}")
+        
+        # Get the final filename (incremented if needed)
+        final_filename = get_incremented_filename(OUTPUT_FILE)
+        df.to_excel(final_filename, index=False)
+        print(f"Saved {len(all_companies)} companies to {final_filename}")
         
         # Print a sample for verification
         print("\nSample of extracted data:")
